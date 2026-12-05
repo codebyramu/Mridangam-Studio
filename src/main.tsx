@@ -264,11 +264,11 @@ function App() {
       window.clearTimeout(pushTimer.current);
       if (immediateSync) {
         pushTimer.current = undefined;
-        performSync(next).catch(() => say('Reminder sync failed. Open Settings to retry.'));
+        performSync(next).catch(err => say(err instanceof Error ? err.message : 'Reminder sync failed. Open Settings to retry.'));
       } else {
         pushTimer.current = window.setTimeout(() => {
           pushTimer.current = undefined;
-          performSync().catch(() => say('Reminder sync failed. Open Settings to retry.'));
+          performSync().catch(err => say(err instanceof Error ? err.message : 'Reminder sync failed. Open Settings to retry.'));
         }, 700);
       }
     }

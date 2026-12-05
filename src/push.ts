@@ -2,8 +2,13 @@ import { reminderTimes, type Data } from './model';
 
 const baseUrl = () => location.origin;
 
+async function readError(response: Response, fallback: string) {
+  const result = (await response.json().catch(() => null)) as { error?: string } | null;
+  return result?.error ? `${fallback} (${response.status}: ${result.error})` : `${fallback} (${response.status})`;
+}
+
 export async function syncPush(data: Data): Promise<{ count: number; cancelledIds: string[] }> {
-  const { pushToken } = data.settings;
+  const pushToken = data.settings.pushToken.trim();
   if (!pushToken) throw new Error('Enter the private access token in Settings');
   const reminders = reminderTimes(data);
   const cancelledIds = data.pendingCancellations || [];
@@ -13,7 +18,7 @@ export async function syncPush(data: Data): Promise<{ count: number; cancelledId
     headers: { 'content-type': 'application/json', authorization: `Bearer ${pushToken}` },
     body: JSON.stringify({ reminders, cancelledIds }),
   });
-  if (!response.ok) throw new Error(`Push sync failed (${response.status})`);
+  if (!response.ok) throw new Error(await readError(response, 'Push sync failed'));
   return { count: reminders.length, cancelledIds };
 }
 
@@ -21,7 +26,7 @@ export async function enablePush(data: Data) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     throw new Error('This browser does not support web push. On iPhone, add this app to the Home Screen first.');
   }
-  const { pushToken } = data.settings;
+  const pushToken = data.settings.pushToken.trim();
   if (!pushToken) throw new Error('Enter the private access token first');
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') throw new Error('Notification permission was not granted');
@@ -40,11 +45,11 @@ export async function enablePush(data: Data) {
     headers: { 'content-type': 'application/json', authorization: `Bearer ${pushToken}` },
     body: JSON.stringify(subscription),
   });
-  if (!response.ok) throw new Error(`Subscription failed (${response.status})`);
+  if (!response.ok) throw new Error(await readError(response, 'Subscription failed'));
 }
 
 export async function testPush(data: Data) {
-  const { pushToken } = data.settings;
+  const pushToken = data.settings.pushToken.trim();
   if (!pushToken) throw new Error('Enter the private access token first');
   const response = await fetch(`${baseUrl()}/api/test-notification`, {
     method: 'POST',

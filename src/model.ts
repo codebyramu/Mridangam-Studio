@@ -572,18 +572,7 @@ export function assignStudentToClasses(
       continue;
     }
     const nextIds = shouldInclude ? [...item.studentIds, studentId] : item.studentIds.filter(x => x !== studentId);
-    if (!nextIds.length) {
-      // Never delete an entire class silently if removing the last student; keep template intact only if not empty.
-      classes.push(item);
-      continue;
-    }
 
-    if (item.oneOffDate) {
-      classes.push({ ...item, studentIds: nextIds });
-      continue;
-    }
-
-    // Find latest date with recorded attendance on or after effectiveOn so we don't split through recorded history.
     let splitOn = effectiveOn;
     for (const [key, record] of Object.entries(sessions)) {
       if (!key.startsWith(`${item.id}|`)) continue;
@@ -591,6 +580,25 @@ export function assignStudentToClasses(
       if (origDate >= splitOn && Object.keys(record.attendance).length > 0) {
         splitOn = addDays(origDate, 1);
       }
+    }
+
+    if (!nextIds.length) {
+      const hasAnyHistory = Object.keys(sessions).some(k => k.startsWith(`${item.id}|`));
+      if (hasAnyHistory || (!item.oneOffDate && (!item.startsOn || item.startsOn < splitOn))) {
+        const endDate = item.oneOffDate ? addDays(item.oneOffDate, 1) : splitOn;
+        classes.push({ ...item, active: false, endsBefore: endDate });
+        for (const [key, record] of Object.entries(sessions)) {
+          if (key.startsWith(`${item.id}|`) && key.slice(item.id.length + 1) >= endDate && Object.keys(record.attendance).length === 0) {
+            delete sessions[key];
+          }
+        }
+      }
+      continue;
+    }
+
+    if (item.oneOffDate) {
+      classes.push({ ...item, studentIds: nextIds });
+      continue;
     }
 
     const hasPastDates = !item.startsOn || item.startsOn < splitOn;

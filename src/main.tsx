@@ -103,6 +103,7 @@ function App() {
   const [editingClass, setEditingClass] = useState<ClassTemplate | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [chartCurrency, setChartCurrency] = useState('INR');
+  const [showAllPending, setShowAllPending] = useState(false);
   const [clock, setClock] = useState(nowClock);
 
   const keyRef = useRef<CryptoKey | null>(null);
@@ -379,6 +380,12 @@ function App() {
         .reduce((sum, p) => sum + cents(p.amount), 0) / 100,
   );
   const maxChart = Math.max(1, ...chartValues);
+  const chartSixMonthTotal = chartValues.reduce((sum, v) => sum + cents(v), 0) / 100;
+  const chartYear = month.slice(0, 4);
+  const chartYearTotal =
+    payments
+      .filter(p => !p.voidedAt && p.date.startsWith(`${chartYear}-`) && p.currency === effectiveChartCurrency)
+      .reduce((sum, p) => sum + cents(p.amount), 0) / 100;
 
   const markStudentAttendance = (item: Occurrence, studentId: string, status: 'present' | 'absent' | null) => {
     commit(d => {
@@ -597,9 +604,17 @@ function App() {
                 </h1>
                 <p>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
               </div>
-              <button className="outline" onClick={() => openDialog('class')}>
-                <Plus size={17} /> Add class
-              </button>
+              <div className="page-head-actions">
+                <button className="outline" onClick={() => openDialog('payment')}>
+                  <Wallet size={16} /> Record payment
+                </button>
+                <button className="outline" onClick={() => openDialog('student')}>
+                  <Users size={16} /> Add student
+                </button>
+                <button className="primary" onClick={() => openDialog('class')}>
+                  <Plus size={17} /> Add class
+                </button>
+              </div>
             </div>
 
             {pendingEndedToday.map(item => {
@@ -725,23 +740,44 @@ function App() {
                   <span className="count-pill">{pending.length} students</span>
                 </div>
                 {pending.length ? (
-                  pending.slice(0, 5).map(({ student, amount: value }) => (
-                    <button className="student-row" key={student.id} onClick={() => setSelectedStudentId(student.id)}>
-                      <Avatar name={student.name} />
-                      <span className="row-main">
-                        <b>{student.name}</b>
-                        <small>
-                          {accountName(data, bankForMonth(student, month))} ·{' '}
-                          {feeForMonth(student, month).frequency === 'monthly' ? 'Monthly' : 'Per class'}
-                        </small>
-                      </span>
-                      <strong>{amount(value, feeForMonth(student, month).currency)}</strong>
-                    </button>
-                  ))
+                  (showAllPending ? pending : pending.slice(0, 5)).map(({ student, amount: value, currency: cur }) => {
+                    const msg = `Namaskaram ${student.name}, gentle reminder regarding mridangam class fees of ${amount(value, cur)} for ${monthLabel(month)}.`;
+                    const wa = student.phone ? whatsappUrl(student.phone, student.country, msg) : null;
+                    return (
+                      <div className="student-row-wrap" key={student.id}>
+                        <button className="student-row" onClick={() => setSelectedStudentId(student.id)}>
+                          <Avatar name={student.name} />
+                          <span className="row-main">
+                            <b>{student.name}</b>
+                            <small>
+                              {accountName(data, bankForMonth(student, month))} ·{' '}
+                              {feeForMonth(student, month).frequency === 'monthly' ? 'Monthly' : 'Per class'}
+                            </small>
+                          </span>
+                          <strong>{amount(value, cur)}</strong>
+                        </button>
+                        {wa && (
+                          <a
+                            className="icon-button wa-icon"
+                            href={wa}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`WhatsApp ${student.name}`}
+                          >
+                            <MessageCircle size={16} />
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })
                 ) : (
                   <Empty icon={<Check />} title="All caught up" description="No pending fees for this month." />
                 )}
-                {pending.length > 5 && <p className="muted footnote">+ {pending.length - 5} more students</p>}
+                {pending.length > 5 && (
+                  <button className="text-button footnote" onClick={() => setShowAllPending(!showAllPending)}>
+                    {showAllPending ? 'Show fewer' : `Show all ${pending.length} pending students`}
+                  </button>
+                )}
               </section>
             </div>
 
@@ -769,6 +805,10 @@ function App() {
                     </div>
                   ))}
                 </div>
+                <p className="muted footnote">
+                  6-mo total: <b>{amount(chartSixMonthTotal, effectiveChartCurrency)}</b> · {chartYear} total:{' '}
+                  <b>{amount(chartYearTotal, effectiveChartCurrency)}</b>
+                </p>
               </section>
               <section className="card">
                 <div className="section-head">
@@ -945,12 +985,33 @@ function App() {
                   .slice()
                   .sort((a, b) => b.date.localeCompare(a.date))
                   .map(payment => (
-                    <PaymentRow
-                      key={payment.id}
-                      payment={payment}
-                      student={students.find(s => s.id === payment.studentId)}
-                      bankLabel={accountName(data, payment.bank)}
-                    />
+                    <div className="payment-detail" key={payment.id}>
+                      <PaymentRow
+                        payment={payment}
+                        student={students.find(s => s.id === payment.studentId)}
+                        bankLabel={accountName(data, payment.bank)}
+                      />
+                      {!payment.voidedAt && (
+                        <button
+                          className="icon-button danger"
+                          title="Void payment"
+                          onClick={() => {
+                            const reason = prompt('Reason for voiding this payment');
+                            if (reason?.trim()) {
+                              commit(d => ({
+                                ...d,
+                                payments: d.payments.map(p =>
+                                  p.id === payment.id ? { ...p, voidedAt: new Date().toISOString(), voidReason: reason.trim() } : p,
+                                ),
+                              }));
+                              say('Payment voided');
+                            }
+                          }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
                   ))}
                 {!bankPayments.length && (
                   <Empty icon={<Wallet />} title="No payments this month" description="Record a payment when a student pays." />
@@ -1215,7 +1276,9 @@ function App() {
                           {!student.active ? ' · Archived' : ''}
                         </small>
                       </span>
-                      <strong>{rate.total ? `${rate.percent}%` : '—'}</strong>
+                      <span className={`status ${!rate.total ? 'cancelled' : rate.percent >= 75 ? 'paid' : 'pending'}`}>
+                        {rate.total ? `${rate.percent}%` : '—'}
+                      </span>
                     </button>
                   );
                 })}
@@ -1780,6 +1843,7 @@ function SessionCard({
             {cancelled
               ? 'No class — excluded from attendance % and reminders'
               : `${markedActive}/${activeCount} marked`}
+            {item.record?.newDate ? ` · Rescheduled from ${item.id.split('|')[1]}` : ''}
           </small>
         </div>
         <span className={`status ${cancelled ? 'cancelled' : markedActive === activeCount && activeCount > 0 ? 'paid' : 'pending'}`}>
@@ -2049,6 +2113,7 @@ function StudentDialog({
 }
 
 function ClassDialog({
+  data,
   initial,
   accountNames,
   students,
@@ -2062,13 +2127,19 @@ function ClassDialog({
   onClose: () => void;
   onSave: (item: ClassTemplate) => void;
 }) {
+  const todayStr = isoDate();
+  const hasTodayMarked = Boolean(
+    initial && Object.keys(data.sessions[`${initial.id}|${todayStr}`]?.attendance || {}).length > 0,
+  );
   const [title, setTitle] = useState(initial?.title || '');
   const [days, setDays] = useState<number[]>(initial?.days || []);
   const [start, setStart] = useState(initial?.start || '18:30');
   const [end, setEnd] = useState(initial?.end || '20:30');
   const [oneOff, setOneOff] = useState(Boolean(initial?.oneOffDate));
-  const [date, setDate] = useState(initial?.oneOffDate || isoDate());
-  const [effectiveOn, setEffectiveOn] = useState(initial ? addDays(isoDate(), 1) : isoDate());
+  const [date, setDate] = useState(initial?.oneOffDate || todayStr);
+  const [effectiveOn, setEffectiveOn] = useState(
+    initial ? (hasTodayMarked ? addDays(todayStr, 1) : todayStr) : todayStr,
+  );
   const [ids, setIds] = useState<string[]>(
     initial?.studentIds.filter(studentId => students.some(s => s.id === studentId)) || [],
   );
@@ -2589,10 +2660,10 @@ function SettingsModal({
           <RefreshCw size={18} /> Closed-app iPhone push
         </h3>
         <p>
-          1. Open in Safari → Share → <b>Add to Home Screen</b>.<br />
-          2. Open the Home Screen app, enter the one-time setup token below, tap <b>Enable notifications</b>, and allow alerts.
-          <br />
-          3. Tap <b>Send test notification</b> and lock your iPhone to verify.
+          1. <b>iPhone:</b> Open in Safari → Share → <b>Add to Home Screen</b>.<br />
+          &nbsp;&nbsp;&nbsp;<b>Android:</b> Open in Chrome → <b>⋮</b> → <b>Add to Home screen</b> → <b>Install</b>.<br />
+          2. Open the installed app, paste the setup token below, tap <b>Enable notifications</b>, and tap <b>Allow</b>.<br />
+          3. Tap <b>Send test notification</b> and lock your phone to verify.
         </p>
         <Field label="Owner setup token">
           <input

@@ -55,6 +55,10 @@ describe('class and payment records',()=>{
     const next=assignStudentToClasses(data,'s2',['c1'],'2026-12-07');
     expect(occurrencesOn(next,'2026-12-07')[0].template.studentIds).toEqual(['s1','s2']);
     expect(occurrencesOn(next,'2026-11-30')).toHaveLength(0);
+    // Unassigning the sole remaining student archives future occurrences cleanly
+    const solo=assignStudentToClasses({...data,classes:[{...template,startsOn:'2026-12-01'}]},'s1',[],'2026-12-14');
+    expect(occurrencesOn(solo,'2026-12-14')).toHaveLength(0);
+    expect(occurrencesOn(solo,'2026-12-07')).toHaveLength(1);
     expect(whatsappUrl('98765 43210','India','Hi')).toBe('https://wa.me/919876543210?text=Hi');
     expect(whatsappUrl('+44 7700 900077','United Kingdom')).toBe('https://wa.me/447700900077');
   });

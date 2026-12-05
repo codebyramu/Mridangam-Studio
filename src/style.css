@@ -457,6 +457,16 @@ main {
   background: #6657d9;
   color: #fff;
 }
+.wa-icon {
+  color: #21854c;
+  background: #f1fbf4;
+  border: 1px solid #bde7cb;
+  flex: none;
+}
+.wa-icon:hover {
+  background: #e0f6e7;
+  color: #196b3c;
+}
 .class-row, .student-row {
   border: 0;
   background: transparent;

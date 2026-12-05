@@ -34,8 +34,6 @@ self.addEventListener('push', event => {
       body,
       icon: '/icon-512.png',
       badge: '/icon-512.png',
-      tag: kind,
-      renotify: true,
       data: { tab, url: `/?tab=${tab}` },
     }).catch(() => self.registration.showNotification('Mridangam Studio', { body })),
   );

@@ -2627,6 +2627,7 @@ function SettingsModal({
             Send test notification
           </button>
         </div>
+        {message && <p className="settings-message">{message}</p>}
         <p className="help">
           No student names or fee details ever leave your phone. Notifications need internet and can be silenced by iOS Focus
           mode.

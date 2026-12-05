@@ -33,13 +33,24 @@ export async function enablePush(data: Data) {
   const configResponse = await fetch(`${baseUrl()}/api/config`);
   if (!configResponse.ok) throw new Error('Could not reach the push service');
   const { publicKey } = (await configResponse.json()) as { publicKey: string };
-  const registration = await navigator.serviceWorker.ready;
+  const registration = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Service worker timed out. Refresh once and try again.')), 10000)),
+  ]);
   const existing = await registration.pushManager.getSubscription();
   if (existing) await existing.unsubscribe();
-  const subscription = await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: base64UrlToBytes(publicKey) as BufferSource,
-  });
+  const subscription = await Promise.race([
+    registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlToBytes(publicKey) as BufferSource,
+    }),
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(new Error('Push registration failed or was blocked by this browser. Use Android Chrome or iPhone Home Screen Safari (not Brave/Linux Chromium without Google push).')),
+        12000,
+      ),
+    ),
+  ]);
   const response = await fetch(`${baseUrl()}/api/subscribe`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${pushToken}` },

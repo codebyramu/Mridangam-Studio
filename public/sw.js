@@ -15,24 +15,73 @@ self.addEventListener('fetch', event => {
     }).catch(() => caches.match(event.request).then(hit => hit || (event.request.mode === 'navigate' ? caches.match('/') : Response.error()))),
   );
 });
+
+function formatAttendanceReminder(step) {
+  const variant = (Math.max(1, step) - 1) % 5;
+  if (step <= 10) {
+    const msgs = [
+      'Please Take Your Attendance 😊',
+      'Class has started! Tap to mark attendance 😄',
+      "Gentle reminder to mark today's attendance 🎵",
+      'Quick tap to mark Present or Absent 🙏',
+      'Attendance is waiting for your tap ✨',
+    ];
+    return `Reminder ${step} : ${msgs[variant]}`;
+  }
+  if (step <= 15) {
+    const msgs = [
+      'Still waiting — please take your attendance 🙂',
+      "Don't forget to mark attendance when free 📝",
+      'Attendance is still open for this class ⏰',
+      'Tap to mark Present/Absent or No class 🙂',
+      'A quick moment to finish attendance 🙏',
+    ];
+    return `Reminder ${step} : ${msgs[variant]}`;
+  }
+  if (step <= 25) {
+    const msgs = [
+      'Still pending... please take your attendance 😔',
+      'Your attendance sheet is still waiting 😟',
+      "Please don't leave attendance unmarked 🥺",
+      'Takes just 5 seconds to mark Present or No class 😔',
+      "Still hoping you'll mark attendance soon 😟",
+    ];
+    return `Reminder ${step} : ${msgs[variant]}`;
+  }
+  if (step <= 35) {
+    const msgs = [
+      'Attendance is still empty... please mark it 😢',
+      'Missing your attendance mark today 💔',
+      "Please take a moment for your students' attendance 🥺",
+      'Still waiting on you — tap Mark all present or No class 😢',
+      "Don't let today's class go unrecorded 💔",
+    ];
+    return `Reminder ${step} : ${msgs[variant]}`;
+  }
+  const msgs = [
+    'Still waiting after so long... please take attendance 😭',
+    "Your students' attendance really needs you right now 💔",
+    'One tap is all it takes — Mark all present or No class 🙏',
+    "Please don't forget today's attendance 😭",
+    'Waiting till you complete attendance or tap No class 🥺',
+  ];
+  return `Reminder ${step} : ${msgs[variant]}`;
+}
+
 self.addEventListener('push', event => {
   let kind = 'after-class';
   let customTestMessage = '';
   let step = 0;
-  let total = 0;
   try {
     const parsed = event.data?.json() || {};
     kind = parsed.kind || kind;
     if (kind === 'test' && typeof parsed.message === 'string') customTestMessage = parsed.message.trim().slice(0, 160);
     if (typeof parsed.step === 'number' && parsed.step >= 1) step = parsed.step;
-    if (typeof parsed.total === 'number' && parsed.total >= 1) total = parsed.total;
   } catch {}
-  const stepLabel = step ? `Reminder ${step}${total ? `/${total}` : ''}: ` : '';
   const body =
     kind === 'test' ? (customTestMessage || 'This is a test notification.') :
     kind === 'fee' ? 'Review fee payments due this month.' :
-    kind === 'after-class' ? `${stepLabel}Class ended. Attendance pending — tap to mark Present/Absent or No class.` :
-    `${stepLabel}Class started — tap to mark attendance or No class.`;
+    formatAttendanceReminder(step || 1);
   const tab = kind === 'fee' ? 'home' : 'attendance';
   event.waitUntil(
     self.registration.showNotification('Mridangam Studio', {
@@ -43,6 +92,7 @@ self.addEventListener('push', event => {
     }).catch(() => self.registration.showNotification('Mridangam Studio', { body })),
   );
 });
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const tab = event.notification.data?.tab || 'attendance';

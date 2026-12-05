@@ -12,12 +12,21 @@ export async function syncPush(data: Data): Promise<{ count: number; cancelledId
   if (!pushToken) throw new Error('Enter the private access token in Settings');
   const reminders = reminderTimes(data);
   const cancelledIds = data.pendingCancellations || [];
-  const response = await fetch(`${baseUrl()}/api/sync`, {
-    method: 'POST',
-    keepalive: true,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${pushToken}` },
-    body: JSON.stringify({ reminders, cancelledIds }),
-  });
+  const payload = JSON.stringify({ reminders, cancelledIds });
+  const postSync = () =>
+    fetch(`${baseUrl()}/api/sync`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${pushToken}` },
+      body: payload,
+    });
+  let response: Response;
+  try {
+    response = await postSync();
+  } catch {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    response = await postSync();
+  }
   if (!response.ok) throw new Error(await readError(response, 'Push sync failed'));
   return { count: reminders.length, cancelledIds };
 }

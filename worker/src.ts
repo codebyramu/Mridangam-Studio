@@ -54,10 +54,11 @@ function validReminder(value: unknown): value is Reminder {
     Number.isFinite(reminder.dueAt) && reminder.dueAt > Date.now() - 86_400_000 && reminder.dueAt < Date.now() + 45 * 86_400_000 &&
     (reminder.kind === 'attendance' || reminder.kind === 'after-class' || reminder.kind === 'fee'));
 }
-async function sendGeneric(subscription: PushSubscription, env: Env, kind: 'attendance' | 'after-class' | 'fee' | 'test') {
+async function sendGeneric(subscription: PushSubscription, env: Env, kind: 'attendance' | 'after-class' | 'fee' | 'test', testMessage?: string) {
   const start = performance.now();
+  const payloadBody = kind === 'test' && testMessage ? { kind, message: testMessage } : { kind };
   const payload = await buildPushPayload(
-    { data: JSON.stringify({ kind }), options: { ttl: kind === 'fee' ? 86400 : 1800, urgency: kind === 'fee' ? 'normal' : 'high' } },
+    { data: JSON.stringify(payloadBody), options: { ttl: kind === 'fee' ? 86400 : 1800, urgency: kind === 'fee' ? 'normal' : 'high' } },
     subscription,
     { subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY },
   );
@@ -114,6 +115,18 @@ export default {
     }
 
     if (path === '/api/test-notification' && request.method === 'POST') {
+      let testMessage: string | undefined;
+      try {
+        const raw = await request.text();
+        if (raw.length > 0 && raw.length <= 512) {
+          const parsed = JSON.parse(raw) as { message?: unknown };
+          if (typeof parsed?.message === 'string' && parsed.message.trim().length > 0 && parsed.message.trim().length <= 160) {
+            testMessage = parsed.message.trim();
+          }
+        }
+      } catch {
+        // Optional body; ignore empty/non-JSON body for backwards compatibility.
+      }
       const device = await env.DB.prepare('SELECT subscription,last_test_at FROM devices WHERE id=1').first<Device>();
       if (!device) return json({ error: 'Enable notifications on the owner device first' }, 409, headers);
       if (Date.now() - device.last_test_at < 60_000) return json({ error: 'Wait one minute before another test' }, 429, headers);
@@ -121,7 +134,7 @@ export default {
         .bind(Date.now(), device.last_test_at).run();
       if (claim.meta.changes !== 1) return json({ error: 'Another test notification is in progress' }, 429, headers);
       try {
-        const sent = await sendGeneric(JSON.parse(device.subscription) as PushSubscription, env, 'test');
+        const sent = await sendGeneric(JSON.parse(device.subscription) as PushSubscription, env, 'test', testMessage);
         if (sent.status === 404 || sent.status === 410) {
           await env.DB.prepare('DELETE FROM devices WHERE id=1').run();
           return json({ error: 'Push subscription expired. Enable notifications again.' }, 410, headers);

@@ -17,9 +17,14 @@ self.addEventListener('fetch', event => {
 });
 self.addEventListener('push', event => {
   let kind = 'after-class';
-  try { kind = event.data?.json().kind || kind; } catch {}
+  let customTestMessage = '';
+  try {
+    const parsed = event.data?.json() || {};
+    kind = parsed.kind || kind;
+    if (kind === 'test' && typeof parsed.message === 'string') customTestMessage = parsed.message.trim().slice(0, 160);
+  } catch {}
   const body =
-    kind === 'test' ? 'This is a test notification.' :
+    kind === 'test' ? (customTestMessage || 'This is a test notification.') :
     kind === 'fee' ? 'Review fee payments due this month.' :
     kind === 'after-class' ? 'Class ended. Attendance is pending — tap to mark Present/Absent or No class.' :
     'Attendance is pending. Open the app to mark it.';

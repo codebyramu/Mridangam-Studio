@@ -75,6 +75,7 @@ export interface Payment {
 
 export interface Settings {
   reminderLeadMinutes: number;
+  reminderStartMode?: 'at-start' | 'after-end';
   reminderAfterDelayMinutes?: number;
   reminderRepeatMinutes: number;
   reminderWindowMinutes?: number;
@@ -106,6 +107,8 @@ export interface Reminder {
   id: string;
   dueAt: number;
   kind: 'attendance' | 'after-class' | 'fee';
+  step?: number;
+  total?: number;
 }
 
 export const emptyData = (): Data => ({
@@ -117,8 +120,9 @@ export const emptyData = (): Data => ({
   pendingCancellations: [],
   settings: {
     reminderLeadMinutes: 0,
+    reminderStartMode: 'at-start',
     reminderAfterDelayMinutes: 0,
-    reminderRepeatMinutes: 5,
+    reminderRepeatMinutes: 2,
     reminderWindowMinutes: 120,
     pushToken: '',
     accountNames: ['BankAcc1', 'BankAcc2', 'BankAcc3', 'BankAcc4', 'BankAcc5'],
@@ -633,9 +637,10 @@ export function assignStudentToClasses(
 
 export function reminderTimes(data: Data, from = isoDate(), days = 30, now = Date.now()): Reminder[] {
   const result: Reminder[] = [];
+  const startMode = data.settings.reminderStartMode || 'at-start';
   const leadMinutes = Math.max(0, data.settings.reminderLeadMinutes || 0);
   const afterDelayMinutes = Math.max(0, data.settings.reminderAfterDelayMinutes || 0);
-  const repeat = Math.max(5, data.settings.reminderRepeatMinutes || 5) * 60_000;
+  const repeat = Math.max(2, data.settings.reminderRepeatMinutes || 2) * 60_000;
   const windowMs = Math.max(repeat, (data.settings.reminderWindowMinutes ?? 120) * 60_000);
 
   for (let i = 0; i < days; i++) {
@@ -646,18 +651,27 @@ export function reminderTimes(data: Data, from = isoDate(), days = 30, now = Dat
         studentId => data.students.some(student => student.id === studentId && student.active) && !item.record?.attendance[studentId],
       );
       if (!pending) continue;
+      const start = new Date(`${date}T${item.start}:00`).getTime();
       const end = new Date(`${date}T${item.end}:00`).getTime();
-      if (leadMinutes > 0) {
-        const first = end - leadMinutes * 60_000;
-        for (let at = first; at < end; at += repeat) {
-          if (at > now) result.push({ id: `${item.id}:pre:${at}`, dueAt: at, kind: 'attendance' });
+      const beginAt =
+        startMode === 'after-end'
+          ? (leadMinutes > 0 ? end - leadMinutes * 60_000 : end + afterDelayMinutes * 60_000)
+          : start;
+      const stopAt = end + windowMs;
+      const slots: number[] = [];
+      for (let at = beginAt; at <= stopAt; at += repeat) slots.push(at);
+      const total = slots.length;
+      slots.forEach((at, index) => {
+        if (at > now) {
+          result.push({
+            id: `${item.id}:r:${at}`,
+            dueAt: at,
+            kind: at < end ? 'attendance' : 'after-class',
+            step: index + 1,
+            total,
+          });
         }
-      }
-      const startAfter = end + afterDelayMinutes * 60_000;
-      const stopAfter = startAfter + windowMs;
-      for (let at = startAfter; at <= stopAfter; at += repeat) {
-        if (at > now) result.push({ id: `${item.id}:after:${at}`, dueAt: at, kind: 'after-class' });
-      }
+      });
     }
     if (
       date.endsWith('-01') &&

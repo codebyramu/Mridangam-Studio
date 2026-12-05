@@ -18,16 +18,21 @@ self.addEventListener('fetch', event => {
 self.addEventListener('push', event => {
   let kind = 'after-class';
   let customTestMessage = '';
+  let step = 0;
+  let total = 0;
   try {
     const parsed = event.data?.json() || {};
     kind = parsed.kind || kind;
     if (kind === 'test' && typeof parsed.message === 'string') customTestMessage = parsed.message.trim().slice(0, 160);
+    if (typeof parsed.step === 'number' && parsed.step >= 1) step = parsed.step;
+    if (typeof parsed.total === 'number' && parsed.total >= 1) total = parsed.total;
   } catch {}
+  const stepLabel = step ? `Reminder ${step}${total ? `/${total}` : ''}: ` : '';
   const body =
     kind === 'test' ? (customTestMessage || 'This is a test notification.') :
     kind === 'fee' ? 'Review fee payments due this month.' :
-    kind === 'after-class' ? 'Class ended. Attendance is pending — tap to mark Present/Absent or No class.' :
-    'Attendance is pending. Open the app to mark it.';
+    kind === 'after-class' ? `${stepLabel}Class ended. Attendance pending — tap to mark Present/Absent or No class.` :
+    `${stepLabel}Class started — tap to mark attendance or No class.`;
   const tab = kind === 'fee' ? 'home' : 'attendance';
   event.waitUntil(
     self.registration.showNotification('Mridangam Studio', {

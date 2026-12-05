@@ -10,7 +10,7 @@ interface Env {
   VAPID_PUBLIC_KEY: string;
   VAPID_PRIVATE_KEY: string;
 }
-interface Reminder { id: string; dueAt: number; kind: 'attendance' | 'after-class' | 'fee'; }
+interface Reminder { id: string; dueAt: number; kind: 'attendance' | 'after-class' | 'fee'; step?: number; total?: number; }
 interface ReminderState { reminders: string; version: number; }
 interface Device { subscription: string; last_test_at: number; }
 
@@ -65,11 +65,16 @@ function validReminder(value: unknown): value is Reminder {
   const reminder = value as Reminder;
   return Boolean(reminder && typeof reminder.id === 'string' && reminder.id.length > 0 && reminder.id.length <= 160 &&
     Number.isFinite(reminder.dueAt) && reminder.dueAt > Date.now() - 86_400_000 && reminder.dueAt < Date.now() + 45 * 86_400_000 &&
-    (reminder.kind === 'attendance' || reminder.kind === 'after-class' || reminder.kind === 'fee'));
+    (reminder.kind === 'attendance' || reminder.kind === 'after-class' || reminder.kind === 'fee') &&
+    (reminder.step === undefined || (Number.isInteger(reminder.step) && reminder.step >= 1 && reminder.step <= 5000)) &&
+    (reminder.total === undefined || (Number.isInteger(reminder.total) && reminder.total >= 1 && reminder.total <= 5000)));
 }
-async function sendGeneric(subscription: PushSubscription, env: Env, kind: 'attendance' | 'after-class' | 'fee' | 'test', testMessage?: string) {
+async function sendGeneric(subscription: PushSubscription, env: Env, kind: 'attendance' | 'after-class' | 'fee' | 'test', testMessage?: string, step?: number, total?: number) {
   const start = performance.now();
-  const payloadBody = kind === 'test' && testMessage ? { kind, message: testMessage } : { kind };
+  const payloadBody =
+    kind === 'test' && testMessage ? { kind, message: testMessage } :
+    step ? { kind, step, ...(total ? { total } : {}) } :
+    { kind };
   const payload = await buildPushPayload(
     { data: JSON.stringify(payloadBody), options: { ttl: kind === 'fee' ? 86400 : 1800, urgency: kind === 'fee' ? 'normal' : 'high' } },
     subscription,
@@ -176,8 +181,9 @@ export default {
     if (claim.meta.changes !== 1) return;
     const claimedVersion = state.version + 1;
     try {
+      const latest = due.slice().sort((a, b) => a.dueAt - b.dueAt).at(-1);
       const kind = due.some(reminder => reminder.kind === 'after-class') ? 'after-class' : due.some(reminder => reminder.kind === 'attendance') ? 'attendance' : 'fee';
-      const sent = await sendGeneric(JSON.parse(device.subscription) as PushSubscription, env, kind);
+      const sent = await sendGeneric(JSON.parse(device.subscription) as PushSubscription, env, kind, undefined, latest?.step, latest?.total);
       if (sent.status === 404 || sent.status === 410) {
         await env.DB.prepare('DELETE FROM devices WHERE id=1').run();
         return;

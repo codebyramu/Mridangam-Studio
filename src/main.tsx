@@ -349,7 +349,7 @@ function App() {
   const today = isoDate();
   const todayClasses = data ? occurrencesOn(data, today) : [];
   const pendingEndedToday = todayClasses.filter(
-    item => item.record?.status !== 'cancelled' && clock >= item.end && activePendingCount(item, students) > 0,
+    item => item.record?.status !== 'cancelled' && clock >= item.start && activePendingCount(item, students) > 0,
   );
 
   const upcomingConflict = useMemo(() => {
@@ -412,6 +412,42 @@ function App() {
     if (status === 'present') say(`Marked ${activeIds.length} present`);
     else if (status === 'absent') say(`Marked ${activeIds.length} absent`);
     else say('Cleared marks');
+  };
+
+  const notifyCompletion = (body: string) => {
+    if ('serviceWorker' in navigator && 'Notification' in window && Notification.permission === 'granted') {
+      navigator.serviceWorker.ready
+        .then(reg =>
+          reg.showNotification('Mridangam Studio', {
+            body,
+            icon: '/icon-512.png',
+            badge: '/icon-512.png',
+            data: { tab: 'attendance', url: '/?tab=attendance' },
+          }),
+        )
+        .catch(() => {});
+    }
+  };
+
+  const saveSessionAttendance = (item: Occurrence) => {
+    flushSync();
+    const current = dataRef.current;
+    if (!current) return;
+    const rem = activePendingCount(item, current.students);
+    if (rem > 0) {
+      say(`Saved — ${rem} ${rem === 1 ? 'student' : 'students'} still pending`);
+      return;
+    }
+    const dayAllDone = occurrencesOn(current, item.date).every(
+      occ => occ.record?.status === 'cancelled' || activePendingCount(occ, current.students) === 0,
+    );
+    if (dayAllDone) {
+      const msg = item.date === today ? "Today's attendance complete!" : `Attendance complete for ${item.date}`;
+      say(msg);
+      notifyCompletion(msg);
+    } else {
+      say(`Attendance saved for ${item.template.title}`);
+    }
   };
 
   const toggleNoClass = (item: Occurrence) => {
@@ -626,7 +662,7 @@ function App() {
                       <BellRing size={18} />
                     </span>
                     <div>
-                      <strong>Class ended — take attendance</strong>
+                      <strong>{clock >= item.end ? 'Class ended — take attendance' : 'Class in progress — take attendance'}</strong>
                       <small>
                         {item.template.title} · {timeLabel(item.start)} – {timeLabel(item.end)} · {count}{' '}
                         {count === 1 ? 'student' : 'students'} pending
@@ -1194,6 +1230,7 @@ function App() {
                       data={data}
                       onMark={(studentId, status) => markStudentAttendance(item, studentId, status)}
                       onMarkAll={status => markAllAttendance(item, status)}
+                      onSaveAttendance={() => saveSessionAttendance(item)}
                       onCancel={() => toggleNoClass(item)}
                       onReschedule={(newDate, newStart, newEnd) => {
                         const conflict = occurrenceConflict(data, item.id, newDate, newStart, newEnd);
@@ -1798,6 +1835,7 @@ function SessionCard({
   data,
   onMark,
   onMarkAll,
+  onSaveAttendance,
   onCancel,
   onReschedule,
 }: {
@@ -1805,6 +1843,7 @@ function SessionCard({
   data: Data;
   onMark: (studentId: string, status: 'present' | 'absent' | null) => void;
   onMarkAll: (status: 'present' | 'absent' | null) => void;
+  onSaveAttendance: () => void;
   onCancel: () => void;
   onReschedule: (date: string, start: string, end: string) => boolean;
 }) {
@@ -1904,9 +1943,14 @@ function SessionCard({
             Restore class
           </button>
         ) : (
-          <button className="text-button" disabled={!activeCount} onClick={() => onMarkAll('absent')}>
-            Mark all absent
-          </button>
+          <div className="mini-actions">
+            <button className="primary compact-btn" onClick={onSaveAttendance}>
+              <Check size={14} /> Save attendance
+            </button>
+            <button className="text-button" disabled={!activeCount} onClick={() => onMarkAll('absent')}>
+              Mark all absent
+            </button>
+          </div>
         )}
         <button className="text-button" onClick={() => setMoving(!moving)}>
           {moving ? 'Close' : 'Reschedule'}
@@ -2535,17 +2579,17 @@ function SettingsModal({
   const queuedCount = data.pendingCancellations?.length || 0;
 
   const startValue =
-    settings.reminderLeadMinutes > 0
-      ? `lead:${settings.reminderLeadMinutes}`
-      : `after:${settings.reminderAfterDelayMinutes || 0}`;
+    (settings.reminderStartMode || 'at-start') === 'at-start'
+      ? 'start:0'
+      : `end:${settings.reminderAfterDelayMinutes || 0}`;
 
   const setStartChoice = (choice: string) => {
     const [mode, raw] = choice.split(':');
     const mins = Number(raw) || 0;
-    if (mode === 'lead') {
-      setSettings({ ...settings, reminderLeadMinutes: mins, reminderAfterDelayMinutes: 0 });
+    if (mode === 'start') {
+      setSettings({ ...settings, reminderStartMode: 'at-start', reminderLeadMinutes: 0, reminderAfterDelayMinutes: 0 });
     } else {
-      setSettings({ ...settings, reminderLeadMinutes: 0, reminderAfterDelayMinutes: mins });
+      setSettings({ ...settings, reminderStartMode: 'after-end', reminderLeadMinutes: 0, reminderAfterDelayMinutes: mins });
     }
   };
 
@@ -2619,11 +2663,10 @@ function SettingsModal({
         <div className="form-grid">
           <Field label="When to start">
             <select value={startValue} onChange={e => setStartChoice(e.target.value)}>
-              <option value="after:0">Right when class ends (recommended)</option>
-              <option value="after:15">15 min after class ends</option>
-              <option value="after:30">30 min after class ends</option>
-              <option value="lead:15">15 min before class ends</option>
-              <option value="lead:30">30 min before class ends</option>
+              <option value="start:0">As soon as class starts (recommended)</option>
+              <option value="end:0">Right when class ends</option>
+              <option value="end:15">15 min after class ends</option>
+              <option value="end:30">30 min after class ends</option>
             </select>
           </Field>
           <Field label="Repeat every">
@@ -2631,11 +2674,11 @@ function SettingsModal({
               value={settings.reminderRepeatMinutes}
               onChange={e => setSettings({ ...settings, reminderRepeatMinutes: Number(e.target.value) })}
             >
-              <option value="5">5 minutes (recommended)</option>
+              <option value="2">2 minutes (default)</option>
+              <option value="5">5 minutes</option>
               <option value="10">10 minutes</option>
               <option value="15">15 minutes</option>
               <option value="20">20 minutes</option>
-              <option value="30">30 minutes</option>
             </select>
           </Field>
           <Field label="Keep reminding for">
@@ -2650,8 +2693,8 @@ function SettingsModal({
           </Field>
         </div>
         <p className="help">
-          Reminders stop automatically as soon as attendance is marked or you tap <b>No class</b>. The Cloudflare Worker checks
-          every 5 minutes.
+          Reminders start as soon as class begins (Reminder 1 to X) and repeat until attendance is saved or you tap{' '}
+          <b>No class</b>. The Cloudflare Worker checks every minute.
         </p>
       </div>
 

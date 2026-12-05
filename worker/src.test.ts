@@ -131,12 +131,12 @@ describe('private reminder API', () => {
     expect((await backend.fetch(request('/api/test-notification', {}), fixture)).status).toBe(429);
     expect(pushFetch).toHaveBeenCalledTimes(1);
   });
-  it('accepts up to 3000 5-minute reminders and sends high urgency for after-class alerts', async () => {
+  it('accepts up to 3000 reminders with step/total and sends high urgency for after-class alerts', async () => {
     const db = new FakeDb(), dueAt = Date.now() + 60_000;
-    const reminders = Array.from({ length: 2400 }, (_, i) => ({ id: `r-${i}`, dueAt: dueAt + i * 1000, kind: 'after-class' }));
+    const reminders = Array.from({ length: 2400 }, (_, i) => ({ id: `r-${i}`, dueAt: dueAt + i * 1000, kind: 'after-class', step: i + 1, total: 2400 }));
     const sync = await backend.fetch(request('/api/sync', { reminders }), env(db));
     expect(sync.status).toBe(200);
-    db.reminders = { reminders: JSON.stringify([{ id: 'due-now', dueAt: Date.now() - 1000, kind: 'after-class' }]), version: 1 };
+    db.reminders = { reminders: JSON.stringify([{ id: 'due-now', dueAt: Date.now() - 1000, kind: 'after-class', step: 3, total: 10 }]), version: 1 };
     const fixture = pushFixture(db), pushFetch = vi.fn(async () => new Response(null, { status: 201 }));
     vi.stubGlobal('fetch', pushFetch);
     await backend.scheduled({} as never, fixture);

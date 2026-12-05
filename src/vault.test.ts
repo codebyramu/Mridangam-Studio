@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { describe, expect, it } from 'vitest';
 import { emptyData } from './model';
-import { createVault, exportVault, migrateLegacy, openVault, restoreVault, saveVault } from './vault';
+import { clearVault, createVault, exportVault, migrateLegacy, openVault, restoreVault, saveVault } from './vault';
 
 const source=(value:Uint8Array):BufferSource=>value as BufferSource;
 const base64=(value:Uint8Array)=>{let raw='';for(let i=0;i<value.length;i+=8192)raw+=String.fromCharCode(...value.subarray(i,i+8192));return btoa(raw);};
@@ -17,6 +17,8 @@ describe('passwordless encrypted vault',()=>{
     await expect(restoreVault(JSON.stringify(tampered),backup.recoveryKey)).rejects.toThrow();
     const restored=await restoreVault(backup.json,backup.recoveryKey);
     expect(restored.data.students[0].name).toBe('Private Student');expect(restored.data.students[0].notes).toHaveLength(200000);
+    await clearVault();
+    expect(await openVault()).toBeNull();
   });
   it('migrates an old passphrase vault once without losing its records',async()=>{
     const data=emptyData();data.students.push({id:'old',name:'Old Student',phone:'',country:'India',bank:3,fee:1200,currency:'INR',frequency:'monthly',joined:'2026-01-01',active:true,notes:''});

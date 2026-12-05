@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Ban, BellRing, CalendarDays, Check, CheckCheck, ChevronLeft, ChevronRight,
+  AlertTriangle, Ban, BellRing, CalendarDays, Check, CheckCheck, ChevronLeft, ChevronRight,
   CircleHelp, Clock3, Download, FileSpreadsheet, Menu, MessageCircle, Phone,
   Plus, RefreshCw, Search, Settings2, ShieldCheck, Trash2, Users, Wallet, X,
 } from 'lucide-react';
@@ -14,7 +14,7 @@ import {
   timeLabel, updateStudent, validMoney, whatsappUrl,
   type Bank, type ClassTemplate, type Data, type Occurrence, type Payment, type Student,
 } from './model';
-import { createVault, exportVault, migrateLegacy, openVault, restoreVault, saveVault } from './vault';
+import { clearVault, createVault, exportVault, migrateLegacy, openVault, restoreVault, saveVault } from './vault';
 import { enablePush, syncPush, testPush } from './push';
 import { buildXlsx } from './xlsx';
 import { reportSheets } from './reports';
@@ -92,6 +92,7 @@ function App() {
   });
   const [dialog, setDialog] = useState<Dialog>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [selectedDate, setSelectedDate] = useState(isoDate());
@@ -211,7 +212,8 @@ function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (recoveryKey) setRecoveryKey('');
+      if (resetStep) setResetStep(0);
+      else if (recoveryKey) setRecoveryKey('');
       else if (dialog) setDialog(null);
       else if (selectedStudentId) setSelectedStudentId(null);
       else if (settingsOpen) setSettingsOpen(false);
@@ -219,7 +221,7 @@ function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [recoveryKey, dialog, selectedStudentId, settingsOpen, accountsOpen]);
+  }, [resetStep, recoveryKey, dialog, selectedStudentId, settingsOpen, accountsOpen]);
 
   useEffect(() => {
     if (!data) return;
@@ -318,6 +320,26 @@ function App() {
     const t = isoDate();
     setSelectedDate(t);
     setMonth(monthKey(t));
+  };
+
+  const exitToSetup = async () => {
+    const current = dataRef.current;
+    if (current?.settings.pushToken.trim() && navigator.onLine) {
+      const blank = { ...emptyData(), settings: { ...emptyData().settings, pushToken: current.settings.pushToken } };
+      await syncPush(blank).catch(() => {});
+    }
+    await clearVault();
+    keyRef.current = null;
+    dataRef.current = null;
+    setData(null);
+    setExists(false);
+    setLegacy(false);
+    setSettingsOpen(false);
+    setResetStep(0);
+    setSelectedStudentId(null);
+    setDialog(null);
+    setTab('home');
+    history.replaceState(null, '', '/');
   };
 
   const students = data?.students || [];
@@ -555,6 +577,14 @@ function App() {
           </button>
         ))}
       </nav>
+      {data.isDemo && (
+        <div className="demo-banner">
+          <span>Demo mode (fictional sample data)</span>
+          <button className="demo-exit" onClick={() => exitToSetup()}>
+            Back to start screen
+          </button>
+        </div>
+      )}
       <main>
         {tab === 'home' && (
           <>
@@ -1519,7 +1549,49 @@ function App() {
             const milliseconds = await testPush(mergedData);
             say(`Test notification sent · crypto ${milliseconds?.toFixed(1) || '?'} ms wall time`);
           }}
+          onRequestReset={() => {
+            setSettingsOpen(false);
+            setResetStep(1);
+          }}
         />
+      )}
+
+      {resetStep > 0 && (
+        <Modal
+          title={resetStep === 1 ? 'Warning 1 of 2 — Reset studio' : 'Warning 2 of 2 — Final confirmation'}
+          onClose={() => setResetStep(0)}
+        >
+          <div className="danger-box">
+            <AlertTriangle size={22} />
+            <div>
+              {resetStep === 1 ? (
+                <p>
+                  Are you sure you want to delete all studio data on this device? Every student, class schedule, attendance
+                  record, and payment entry will be removed.
+                </p>
+              ) : (
+                <p>
+                  <strong>Final warning:</strong> This permanently deletes all data from this browser/device and cannot be
+                  undone unless you already saved an encrypted backup and its recovery key.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="outline" onClick={() => setResetStep(0)}>
+              Cancel
+            </button>
+            {resetStep === 1 ? (
+              <button type="button" className="danger-btn" onClick={() => setResetStep(2)}>
+                Continue
+              </button>
+            ) : (
+              <button type="button" className="danger-btn" onClick={() => exitToSetup()}>
+                Yes, delete everything
+              </button>
+            )}
+          </div>
+        </Modal>
       )}
 
       {recoveryKey && (
@@ -2366,6 +2438,7 @@ function SettingsModal({
   onEnablePush,
   onSync,
   onTestPush,
+  onRequestReset,
 }: {
   data: Data;
   onClose: () => void;
@@ -2376,6 +2449,7 @@ function SettingsModal({
   onEnablePush: (mergedData: Data) => Promise<void>;
   onSync: (mergedData: Data) => Promise<void>;
   onTestPush: (mergedData: Data) => Promise<void>;
+  onRequestReset: () => void;
 }) {
   const [settings, setSettings] = useState<Data['settings']>(() => ({
     ...data.settings,
@@ -2557,6 +2631,16 @@ function SettingsModal({
           No student names or fee details ever leave your phone. Notifications need internet and can be silenced by iOS Focus
           mode.
         </p>
+      </div>
+
+      <div className="settings-section">
+        <h3>
+          <AlertTriangle size={18} /> Reset studio
+        </h3>
+        <p>Delete all students, classes, attendance, and payment records on this device and return to the start screen.</p>
+        <button className="outline danger" onClick={onRequestReset} disabled={working}>
+          <Trash2 size={16} /> Reset studio (delete all data)
+        </button>
       </div>
 
       <div className="settings-section">

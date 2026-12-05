@@ -40,6 +40,7 @@ export async function createVault(data:Data){
   return {data,key};
 }
 export async function saveVault(data:Data,key:CryptoKey){await records.put(await encrypt(data,key,'mridangam-device-v2') as DeviceEnvelope,'main');}
+export async function clearVault(){await db.transaction('rw',records,keys,async()=>{await records.clear();await keys.clear();});}
 export async function migrateLegacy(passphrase:string){
   const envelope=await read();if(!envelope||envelope.format!=='mridangam-v1')throw new Error('No older vault found');
   const material=await crypto.subtle.importKey('raw',source(encoder.encode(passphrase)),'PBKDF2',false,['deriveKey']);

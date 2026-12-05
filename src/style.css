@@ -1127,6 +1127,64 @@ main {
 .danger {
   color: #d36d62;
 }
+.demo-banner {
+  background: #f2effd;
+  border-bottom: 1px solid #dfd7fb;
+  color: #4f42b8;
+  padding: 9px max(28px, calc((100vw - 1270px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.demo-exit {
+  border: 1px solid #cfc4f7;
+  background: #fff;
+  color: #5b4cc9;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.demo-exit:hover {
+  background: #6657d9;
+  color: #fff;
+}
+.danger-box {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: #fff3f2;
+  border: 1px solid #f4cbc7;
+  color: #963c33;
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.danger-box svg {
+  flex: none;
+  margin-top: 2px;
+}
+.danger-box p {
+  margin: 0;
+}
+.danger-btn {
+  border: 1px solid #d35549;
+  background: #d35549;
+  color: #fff;
+  border-radius: 10px;
+  padding: 11px 17px;
+  font-size: 13px;
+  font-weight: 800;
+  min-height: 44px;
+}
+.danger-btn:hover {
+  background: #bc4438;
+}
 .settings-section {
   padding-bottom: 20px;
   border-bottom: 1px solid #eeeef4;

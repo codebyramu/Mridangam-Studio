@@ -84,6 +84,7 @@ export interface Settings {
 
 export interface Data {
   version: 1;
+  isDemo?: boolean;
   students: Student[];
   classes: ClassTemplate[];
   sessions: Record<string, SessionRecord>;
@@ -721,7 +722,7 @@ export function archiveStudent(data: Data, studentId: string, effectiveOn = addD
 }
 
 export function demoData(): Data {
-  const data = emptyData();
+  const data = { ...emptyData(), isDemo: true };
   const today = isoDate();
   const names = [
     'Ananya Rao',

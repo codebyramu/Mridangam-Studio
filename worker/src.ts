@@ -32,16 +32,29 @@ function constantTimeEqual(left: string, right: string) {
   return difference === 0;
 }
 const authorized = (request: Request, env: Env) => Boolean(env.ADMIN_TOKEN && constantTimeEqual(request.headers.get('authorization') || '', `Bearer ${env.ADMIN_TOKEN}`));
-const allowedPushHost = (hostname: string) => hostname.endsWith('.push.apple.com') || hostname === 'fcm.googleapis.com' || hostname === 'updates.push.services.mozilla.com';
-function validSubscription(value: unknown): value is PushSubscription {
-  if (!value || typeof value !== 'object') return false;
+const allowedPushHost = (hostname: string) =>
+  hostname.endsWith('.push.apple.com') ||
+  hostname === 'fcm.googleapis.com' ||
+  hostname === 'android.googleapis.com' ||
+  hostname.endsWith('.googleapis.com') ||
+  hostname.endsWith('.push.services.mozilla.com') ||
+  hostname.endsWith('.notify.windows.com') ||
+  hostname.endsWith('.push.samsung.com') ||
+  hostname.endsWith('.push.opera.com');
+
+function subscriptionError(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return 'Invalid push subscription';
   const subscription = value as PushSubscription;
   try {
     const endpoint = new URL(subscription.endpoint);
-    return endpoint.protocol === 'https:' && allowedPushHost(endpoint.hostname) && endpoint.href.length < 2048 &&
-      typeof subscription.keys?.p256dh === 'string' && subscription.keys.p256dh.length < 256 &&
-      typeof subscription.keys?.auth === 'string' && subscription.keys.auth.length < 128;
-  } catch { return false; }
+    if (endpoint.protocol !== 'https:' || endpoint.href.length >= 2048) return 'Invalid push endpoint URL';
+    if (!allowedPushHost(endpoint.hostname)) return `Unsupported push host: ${endpoint.hostname}`;
+    if (typeof subscription.keys?.p256dh !== 'string' || subscription.keys.p256dh.length >= 256) return 'Missing push p256dh key';
+    if (typeof subscription.keys?.auth !== 'string' || subscription.keys.auth.length >= 128) return 'Missing push auth key';
+    return null;
+  } catch {
+    return 'Invalid push subscription';
+  }
 }
 async function readBody(request: Request) {
   const body = await request.text();
@@ -92,7 +105,8 @@ export default {
     if (path === '/api/subscribe' && request.method === 'POST') {
       let subscription: unknown;
       try { subscription = await readBody(request); } catch { return json({ error: 'Invalid request' }, 400, headers); }
-      if (!validSubscription(subscription)) return json({ error: 'Invalid push subscription' }, 400, headers);
+      const subErr = subscriptionError(subscription);
+      if (subErr) return json({ error: subErr }, 400, headers);
       await env.DB.prepare('INSERT INTO devices(id,subscription,updated_at,last_test_at) VALUES(1,?,?,0) ON CONFLICT(id) DO UPDATE SET subscription=excluded.subscription,updated_at=excluded.updated_at')
         .bind(JSON.stringify(subscription), Date.now()).run();
       return json({ ok: true }, 200, headers);

@@ -1,0 +1,64 @@
+import { reminderTimes, type Data } from './model';
+
+const baseUrl = () => location.origin;
+
+export async function syncPush(data: Data): Promise<{ count: number; cancelledIds: string[] }> {
+  const { pushToken } = data.settings;
+  if (!pushToken) throw new Error('Enter the private access token in Settings');
+  const reminders = reminderTimes(data);
+  const cancelledIds = data.pendingCancellations || [];
+  const response = await fetch(`${baseUrl()}/api/sync`, {
+    method: 'POST',
+    keepalive: true,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${pushToken}` },
+    body: JSON.stringify({ reminders, cancelledIds }),
+  });
+  if (!response.ok) throw new Error(`Push sync failed (${response.status})`);
+  return { count: reminders.length, cancelledIds };
+}
+
+export async function enablePush(data: Data) {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    throw new Error('This browser does not support web push. On iPhone, add this app to the Home Screen first.');
+  }
+  const { pushToken } = data.settings;
+  if (!pushToken) throw new Error('Enter the private access token first');
+  const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+  if (permission !== 'granted') throw new Error('Notification permission was not granted');
+  const configResponse = await fetch(`${baseUrl()}/api/config`);
+  if (!configResponse.ok) throw new Error('Could not reach the push service');
+  const { publicKey } = (await configResponse.json()) as { publicKey: string };
+  const registration = await navigator.serviceWorker.ready;
+  const existing = await registration.pushManager.getSubscription();
+  if (existing) await existing.unsubscribe();
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: base64UrlToBytes(publicKey) as BufferSource,
+  });
+  const response = await fetch(`${baseUrl()}/api/subscribe`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${pushToken}` },
+    body: JSON.stringify(subscription),
+  });
+  if (!response.ok) throw new Error(`Subscription failed (${response.status})`);
+}
+
+export async function testPush(data: Data) {
+  const { pushToken } = data.settings;
+  if (!pushToken) throw new Error('Enter the private access token first');
+  const response = await fetch(`${baseUrl()}/api/test-notification`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${pushToken}` },
+  });
+  const result = (await response.json().catch(() => ({ error: 'Could not read server response' }))) as {
+    error?: string;
+    cryptoWallMs?: number;
+  };
+  if (!response.ok) throw new Error(result.error || `Test notification failed (${response.status})`);
+  return result.cryptoWallMs;
+}
+
+function base64UrlToBytes(value: string) {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  return Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+}

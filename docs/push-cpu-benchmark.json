@@ -1,0 +1,16 @@
+{
+  "note": "Local Node.js process benchmark; Cloudflare CPU accounting must be verified after an approved deployment.",
+  "samples": 100,
+  "cpuMs": {
+    "median": 2.121,
+    "p95": 3.327,
+    "max": 3.955
+  },
+  "wallMs": {
+    "median": 1.8235009999999932,
+    "p95": 2.2628799999999956,
+    "max": 2.3850960000000043
+  },
+  "cloudflareFreeCronCpuLimitMs": 10,
+  "passesLocalGate": true
+}

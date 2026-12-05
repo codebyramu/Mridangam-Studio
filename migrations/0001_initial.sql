@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS devices (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  subscription TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reminder_state (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  reminders TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 0
+);
